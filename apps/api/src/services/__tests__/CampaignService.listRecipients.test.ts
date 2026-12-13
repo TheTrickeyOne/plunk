@@ -258,6 +258,111 @@ describe('CampaignService - listRecipients', () => {
     });
   });
 
+  describe('all and delivered', () => {
+    async function sendMixed() {
+      await sendTo('sent@plunk.test', {status: 'SENT'});
+      await sendTo('delivered@plunk.test', {status: 'DELIVERED', deliveredAt: new Date()});
+      await sendTo('opened@plunk.test', {status: 'OPENED', deliveredAt: new Date(), openedAt: new Date()});
+      // SES can report a bounce after a delivery; it still counts as delivered.
+      await sendTo('late-bounce@plunk.test', {status: 'BOUNCED', deliveredAt: new Date(), bouncedAt: new Date()});
+      await sendTo('bounced@plunk.test', {status: 'BOUNCED', bouncedAt: new Date()});
+      await sendTo('failed@plunk.test', {status: 'FAILED', sentAt: null, error: 'Rejected'});
+    }
+
+    it('lists every email the campaign created, whatever happened to it', async () => {
+      await sendMixed();
+
+      const result = await CampaignService.listRecipients(projectId, campaignId, 'all');
+
+      expect(result.data.map(r => r.email).sort()).toEqual([
+        'bounced@plunk.test',
+        'delivered@plunk.test',
+        'failed@plunk.test',
+        'late-bounce@plunk.test',
+        'opened@plunk.test',
+        'sent@plunk.test',
+      ]);
+      expect(result.total).toBeUndefined();
+    });
+
+    it('lists delivered on deliveredAt, the predicate deliveredCount counts, with that total', async () => {
+      await sendMixed();
+      await prisma.campaign.update({where: {id: campaignId}, data: {deliveredCount: 3}});
+
+      const result = await CampaignService.listRecipients(projectId, campaignId, 'delivered');
+
+      expect(result.data.map(r => r.email).sort()).toEqual([
+        'delivered@plunk.test',
+        'late-bounce@plunk.test',
+        'opened@plunk.test',
+      ]);
+      expect(result.total).toBe(3);
+    });
+
+    it('dates an email that never left by when it was created', async () => {
+      const failed = await sendTo('failed@plunk.test', {status: 'FAILED', sentAt: null});
+
+      const result = await CampaignService.listRecipients(projectId, campaignId, 'all');
+
+      expect(result.data[0]?.occurredAt).toBe(failed.createdAt.toISOString());
+      expect(result.data[0]?.sentAt).toBeNull();
+    });
+
+    it('pages through everyone without skipping or repeating', async () => {
+      await sendMixed();
+
+      const seen: string[] = [];
+      let cursor: string | undefined;
+
+      do {
+        const page = await CampaignService.listRecipients(projectId, campaignId, 'all', {limit: 4, cursor});
+        seen.push(...page.data.map(r => r.email));
+        cursor = page.hasMore ? page.cursor : undefined;
+      } while (cursor);
+
+      expect(seen).toHaveLength(6);
+      expect(new Set(seen).size).toBe(6);
+    });
+  });
+
+  it('carries each email delivery facts on every row, and never its content', async () => {
+    const sentAt = new Date('2026-03-01T09:00:00Z');
+    const deliveredAt = new Date('2026-03-01T09:00:05Z');
+    const openedAt = new Date('2026-03-01T10:00:00Z');
+    const clickedAt = new Date('2026-03-01T10:01:00Z');
+    const unsubscribedAt = new Date('2026-03-01T10:02:00Z');
+    await sendTo('engaged@plunk.test', {
+      status: 'CLICKED',
+      sentAt,
+      deliveredAt,
+      openedAt,
+      clickedAt,
+      unsubscribedAt,
+      opens: 3,
+      clicks: 2,
+    });
+
+    for (const type of ['all', 'opened'] as const) {
+      const [row] = (await CampaignService.listRecipients(projectId, campaignId, type)).data;
+
+      expect(row).toMatchObject({
+        email: 'engaged@plunk.test',
+        status: 'CLICKED',
+        sentAt: sentAt.toISOString(),
+        deliveredAt: deliveredAt.toISOString(),
+        openedAt: openedAt.toISOString(),
+        clickedAt: clickedAt.toISOString(),
+        bouncedAt: null,
+        complainedAt: null,
+        unsubscribedAt: unsubscribedAt.toISOString(),
+        opens: 3,
+        clicks: 2,
+        error: null,
+      });
+      expect(row).not.toHaveProperty('body');
+    }
+  });
+
   it('falls back to the first page when handed a cursor it did not issue', async () => {
     await sendTo('only@plunk.test', {status: 'BOUNCED', bouncedAt: new Date()});
 
