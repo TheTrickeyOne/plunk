@@ -1,0 +1,71 @@
+# Fork-only: builds the `trickey` branch (an upstream release plus our patches) into
+# ghcr.io/<owner>/plunk:trickey-<sha>. Immutable per-commit tags only, never `latest`,
+# so a deployment always names exactly what it runs and a rollback is one tag change.
+# amd64 only: that is all our cluster runs.
+name: Trickey image
+
+on:
+  push:
+    branches:
+      - trickey
+  workflow_dispatch:
+
+concurrency:
+  group: trickey-image
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compute image and tag
+        id: tag
+        run: |
+          # Image names must be lowercase; the account name is not.
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          echo "tag=trickey-${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker system prune -af --volumes
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.tag.outputs.image }}:${{ steps.tag.outputs.tag }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=AGPL-3.0
+          cache-from: type=gha,scope=trickey
+          cache-to: type=gha,mode=max,scope=trickey
+          build-args: |
+            VERSION=${{ steps.tag.outputs.tag }}
+            REVISION=${{ github.sha }}
+
+      - name: Summary
+        run: |
+          echo "## Image pushed" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "${{ steps.tag.outputs.image }}:${{ steps.tag.outputs.tag }}" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
