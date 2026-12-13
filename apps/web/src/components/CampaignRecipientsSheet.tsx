@@ -7,7 +7,35 @@ import useSWR from 'swr';
 
 import {formatFullDateTime, formatRelativeTime} from '../lib/dateUtils';
 
-const COPY: Record<CampaignRecipientType, {title: string; empty: string; describe: (total: number) => string}> = {
+const COPY: Record<
+  CampaignRecipientType,
+  {
+    title: string;
+    empty: string;
+    describe: (total: number) => string;
+    /** For a list with no counter behind it (`unopened`): said in place of a count. */
+    uncounted?: string;
+  }
+> = {
+  opened: {
+    title: 'Opened',
+    empty: 'Nobody has opened this campaign yet.',
+    describe: total =>
+      `${total.toLocaleString()} ${total === 1 ? 'recipient' : 'recipients'} opened this campaign, most recent first. Some mail apps open email automatically, so treat this as an estimate.`,
+  },
+  clicked: {
+    title: 'Clicked',
+    empty: 'Nobody has clicked a link in this campaign yet.',
+    describe: total =>
+      `${total.toLocaleString()} ${total === 1 ? 'recipient' : 'recipients'} clicked a link in this campaign, most recent first.`,
+  },
+  unopened: {
+    title: 'Not opened',
+    empty: 'Everyone this campaign reached has opened or clicked it.',
+    describe: () => '',
+    uncounted:
+      'Recipients this campaign reached who have not opened or clicked it. Some mail apps block the images that register an open, so a few of them may have read it.',
+  },
   bounced: {
     title: 'Bounced',
     empty: 'No address bounced on this campaign.',
@@ -43,7 +71,8 @@ interface CampaignRecipientsSheetProps {
 }
 
 /**
- * The "who" behind a campaign's bounce and spam figures.
+ * The "who" behind a campaign's figures: opens, clicks, bounces, spam reports and
+ * opt-outs, plus the recipients who did not open it.
  *
  * Pages accumulate rather than replace each other: this list is read looking for
  * particular addresses, and a reader six pages deep should not lose them to a seventh.
@@ -77,9 +106,17 @@ function RecipientList({campaignId, type}: {campaignId: string; type: CampaignRe
 
   const isFirstLoad = isLoading && cursors.length === 1;
 
+  // A list with no counter (`unopened`) is empty when its first page is, and has no
+  // figure that could disagree with its rows.
+  const isUncounted = copy.uncounted !== undefined;
+  const isEmpty = isUncounted
+    ? cursors.length === 1 && newest?.data.length === 0
+    : (newest?.total ?? 0) === 0;
+
   // Only meaningful on the first page: a later page coming back empty means the reader
   // reached the end, not that anything is missing.
-  const isMissingRows = cursors.length === 1 && (newest?.total ?? 0) > 0 && newest?.data.length === 0;
+  const isMissingRows =
+    !isUncounted && cursors.length === 1 && (newest?.total ?? 0) > 0 && newest?.data.length === 0;
 
   return (
     <>
@@ -88,7 +125,11 @@ function RecipientList({campaignId, type}: {campaignId: string; type: CampaignRe
         <SheetDescription>
           {/* The count belongs in the header only when there is one worth stating; at zero
               the body carries the message, and repeating it here says it twice. */}
-          {!newest ? 'Loading recipients' : (newest.total ?? 0) > 0 ? copy.describe(newest.total ?? 0) : 'Nothing to list.'}
+          {!newest
+            ? 'Loading recipients'
+            : isEmpty
+              ? 'Nothing to list.'
+              : (copy.uncounted ?? copy.describe(newest.total ?? 0))}
         </SheetDescription>
       </SheetHeader>
 
@@ -111,7 +152,7 @@ function RecipientList({campaignId, type}: {campaignId: string; type: CampaignRe
           </div>
         )}
 
-        {!error && !isFirstLoad && (newest?.total ?? 0) === 0 && (
+        {!error && !isFirstLoad && newest && isEmpty && (
           <p className="p-6 text-sm text-neutral-500">{copy.empty}</p>
         )}
 
