@@ -91,8 +91,8 @@ interface SupportingFigure {
   rate: (s: CampaignStats) => number;
   /**
    * Set where the contacts behind the figure are reachable by index, which makes the
-   * figure a button that opens them. Bounces, complaints and opt-outs are each stamped
-   * on the email row, so all three can be opened.
+   * figure a button that opens them. Clicks, bounces, complaints and opt-outs are each
+   * stamped on the email row, so all four can be opened.
    */
   drillDown?: CampaignRecipientType;
   /**
@@ -115,7 +115,7 @@ interface SupportingFigure {
  */
 const SUPPORTING_FIGURES: SupportingFigure[] = [
   {label: 'Delivered', count: s => s.deliveredCount, rate: s => s.deliveryRate},
-  {label: 'Clicked', count: s => s.clickedCount, rate: s => s.clickRate},
+  {label: 'Clicked', count: s => s.clickedCount, rate: s => s.clickRate, drillDown: 'clicked'},
   {
     label: 'Bounced',
     count: s => s.bouncedCount,
@@ -1289,25 +1289,55 @@ export default function CampaignDetailsPage() {
             </CardHeader>
             <CardContent className="space-y-6">
               <div>
-                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <span className="text-4xl sm:text-5xl font-semibold tracking-tight tabular-nums text-neutral-900">
-                    <AnimatedNumber value={s.openedCount} />
-                  </span>
-                  <span className="text-lg font-medium text-neutral-500">
-                    {s.openedCount === 1 ? 'open' : 'opens'}
-                  </span>
-                </div>
+                {/* The headline opens its own list, the same way the supporting figures do,
+                    and stays inert at zero for the same reason. */}
+                {s.openedCount > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setRecipientList('opened')}
+                    className="-m-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-md p-1 text-left underline decoration-neutral-300 underline-offset-8 transition-colors hover:decoration-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:ring-offset-2"
+                  >
+                    <span className="text-4xl sm:text-5xl font-semibold tracking-tight tabular-nums text-neutral-900">
+                      <AnimatedNumber value={s.openedCount} />
+                    </span>
+                    <span className="text-lg font-medium text-neutral-500">
+                      {s.openedCount === 1 ? 'open' : 'opens'}
+                    </span>
+                    <span className="sr-only">{`Show the ${s.openedCount.toLocaleString()} recipients who opened`}</span>
+                  </button>
+                ) : (
+                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    <span className="text-4xl sm:text-5xl font-semibold tracking-tight tabular-nums text-neutral-900">
+                      <AnimatedNumber value={s.openedCount} />
+                    </span>
+                    <span className="text-lg font-medium text-neutral-500">opens</span>
+                  </div>
+                )}
                 <p className="mt-2 text-sm text-neutral-500">
                   {s.sentCount > 0
                     ? `${s.openRate.toFixed(1)}% open rate, measured against the ${s.sentCount.toLocaleString()} ${
                         s.sentCount === 1 ? 'email' : 'emails'
                       } sent`
                     : 'Nothing has been sent yet'}
+                  {/* Offered whenever anything was sent: the list itself says so when it is
+                      empty, and there is no counter here to decide that in advance. */}
+                  {s.sentCount > 0 && (
+                    <>
+                      {' · '}
+                      <button
+                        type="button"
+                        onClick={() => setRecipientList('unopened')}
+                        className="rounded-sm underline decoration-neutral-300 underline-offset-4 transition-colors hover:text-neutral-900 hover:decoration-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:ring-offset-2"
+                      >
+                        See who didn{"'"}t open
+                      </button>
+                    </>
+                  )}
                 </p>
               </div>
 
-              {/* Supporting figures, in funnel order. Bounced and Spam reports open the
-                  contacts behind them; a figure with nobody in it stays inert, because a
+              {/* Supporting figures, in funnel order. Every figure but Delivered opens the
+                  contacts behind it; a figure with nobody in it stays inert, because a
                   button that opens an empty list is a button that wasted a click. */}
               <dl className="grid grid-cols-2 gap-x-4 gap-y-5 border-t border-neutral-100 pt-5 sm:grid-cols-3 lg:grid-cols-5 lg:gap-x-0">
                 {SUPPORTING_FIGURES.map(figure => {
