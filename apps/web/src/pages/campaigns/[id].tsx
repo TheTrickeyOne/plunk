@@ -35,7 +35,7 @@ import type {CampaignRecipientType} from '@plunk/types';
 import {CampaignAudienceType, CampaignStatus, TemplateType} from '@plunk/db';
 import {CampaignSchemas, detectUnsubscribeSignal} from '@plunk/shared';
 import {AnimatedNumber} from '../../components/AnimatedNumber';
-import {CampaignRecipientsSheet} from '../../components/CampaignRecipientsSheet';
+import {CampaignRecipients} from '../../components/CampaignRecipients';
 import {DashboardLayout} from '../../components/DashboardLayout';
 import {EmailSettings} from '../../components/EmailSettings';
 import {EmailEditor} from '../../components/EmailEditor';
@@ -62,7 +62,7 @@ import {
 import DOMPurify from 'dompurify';
 import Link from 'next/link';
 import {useRouter} from 'next/router';
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {toast} from 'sonner';
 import useSWR from 'swr';
 import {NextSeo} from 'next-seo';
@@ -90,9 +90,8 @@ interface SupportingFigure {
   count: (s: CampaignStats) => number;
   rate: (s: CampaignStats) => number;
   /**
-   * Set where the contacts behind the figure are reachable by index, which makes the
-   * figure a button that opens them. Clicks, bounces, complaints and opt-outs are each
-   * stamped on the email row, so all four can be opened.
+   * The Recipients filter behind the figure. Set on every figure, which makes each one a
+   * button that shows the contacts it counts in the Recipients card below.
    */
   drillDown?: CampaignRecipientType;
   /**
@@ -114,7 +113,7 @@ interface SupportingFigure {
  * Every rate is measured against sentCount, the denominator the stats endpoint documents.
  */
 const SUPPORTING_FIGURES: SupportingFigure[] = [
-  {label: 'Delivered', count: s => s.deliveredCount, rate: s => s.deliveryRate},
+  {label: 'Delivered', count: s => s.deliveredCount, rate: s => s.deliveryRate, drillDown: 'delivered'},
   {label: 'Clicked', count: s => s.clickedCount, rate: s => s.clickRate, drillDown: 'clicked'},
   {
     label: 'Bounced',
@@ -227,8 +226,14 @@ export default function CampaignDetailsPage() {
 
   const [dialog, setDialog] = useState<CampaignDialog>({type: 'none'});
 
-  // Which drill-down list is open, or null for none.
-  const [recipientList, setRecipientList] = useState<CampaignRecipientType | null>(null);
+  // Which recipients the Recipients card shows. The figures above it set this and scroll
+  // the reader down to it, so a number and the people behind it are one click apart.
+  const [recipientFilter, setRecipientFilter] = useState<CampaignRecipientType>('all');
+  const recipientsRef = useRef<HTMLDivElement>(null);
+  const setRecipientList = (filter: CampaignRecipientType) => {
+    setRecipientFilter(filter);
+    recipientsRef.current?.scrollIntoView({behavior: 'smooth', block: 'start'});
+  };
 
   const isEditMode = campaign?.data.status === CampaignStatus.DRAFT;
 
@@ -1336,9 +1341,9 @@ export default function CampaignDetailsPage() {
                 </p>
               </div>
 
-              {/* Supporting figures, in funnel order. Every figure but Delivered opens the
-                  contacts behind it; a figure with nobody in it stays inert, because a
-                  button that opens an empty list is a button that wasted a click. */}
+              {/* Supporting figures, in funnel order. Each one filters the Recipients card
+                  to the contacts behind it; a figure with nobody in it stays inert, because
+                  a button that shows an empty list is a button that wasted a click. */}
               <dl className="grid grid-cols-2 gap-x-4 gap-y-5 border-t border-neutral-100 pt-5 sm:grid-cols-3 lg:grid-cols-5 lg:gap-x-0">
                 {SUPPORTING_FIGURES.map(figure => {
                   const value = (
@@ -1391,6 +1396,16 @@ export default function CampaignDetailsPage() {
               )}
             </CardContent>
           </Card>
+        )}
+
+        {hasResults && s && (
+          <CampaignRecipients
+            ref={recipientsRef}
+            campaignId={c.id}
+            counts={s}
+            filter={recipientFilter}
+            onFilterChange={setRecipientFilter}
+          />
         )}
 
         <div className="grid gap-6 lg:grid-cols-3">
@@ -1494,12 +1509,6 @@ export default function CampaignDetailsPage() {
           </Card>
         </div>
       </div>
-
-      <CampaignRecipientsSheet
-        campaignId={c.id}
-        type={recipientList}
-        onClose={() => setRecipientList(null)}
-      />
 
       <ConfirmDialog
         open={dialog.type === 'cancel'}

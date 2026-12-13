@@ -14,6 +14,8 @@ import {assertValidTemplateSyntax} from '../utils/templateValidation.js';
 import {CatchAsync} from '../utils/asyncHandler.js';
 
 const RECIPIENT_TYPES: readonly CampaignRecipientType[] = [
+  'all',
+  'delivered',
   'bounced',
   'complained',
   'unsubscribed',
@@ -376,7 +378,7 @@ export class Campaigns {
 
   /**
    * List the recipients behind one of a campaign's figures.
-   * GET /campaigns/:id/recipients?type=bounced|complained|unsubscribed|opened|clicked|unopened&cursor=&limit=
+   * GET /campaigns/:id/recipients?type=all|delivered|bounced|complained|unsubscribed|opened|clicked|unopened&cursor=&limit=
    *
    * Cursor-paginated rather than offset-paginated: a campaign can carry tens of
    * thousands of bounces, and OFFSET would make each page cost more than the last.
